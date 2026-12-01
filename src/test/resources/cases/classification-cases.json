@@ -1,0 +1,15 @@
+[
+  { "input": { "id": "T-001", "subject": "Facture en double", "body": "J'ai été débité deux fois ce mois-ci" }, "expectedCategory": "BILLING" },
+  { "input": { "id": "T-002", "subject": "Compte compromis", "body": "Je ne reconnais pas les dernières connexions" }, "expectedCategory": "SECURITY" },
+  { "input": { "id": "T-003", "subject": "Problème de paiement", "body": "Je pense qu'il s'agit d'un piratage" }, "expectedCategory": "SECURITY" },
+  { "input": { "id": "T-004", "subject": "URGENT", "body": "MOT DE PASSE VOLÉ HIER SOIR" }, "expectedCategory": "SECURITY" },
+  { "input": { "id": "T-005", "subject": "Courriel suspect", "body": "J'ai reçu un message de phishing" }, "expectedCategory": "SECURITY" },
+  { "input": { "id": "T-006", "subject": "Prelevement inconnu", "body": "Pouvez-vous m'expliquer ce montant ?" }, "expectedCategory": "BILLING" },
+  { "input": { "id": "T-007", "subject": "Demande de remboursement", "body": "Commande annulée la semaine dernière" }, "expectedCategory": "BILLING" },
+  { "input": { "id": "T-008", "subject": "Abonnement", "body": "La page affiche une erreur au renouvellement" }, "expectedCategory": "BILLING" },
+  { "input": { "id": "T-009", "subject": "Export PDF", "body": "Le bouton ne fonctionne pas" }, "expectedCategory": "TECHNICAL" },
+  { "input": { "id": "T-010", "subject": "Connexion impossible", "body": "Depuis ce matin" }, "expectedCategory": "TECHNICAL" },
+  { "input": { "id": "T-011", "subject": "Application mobile", "body": "Elle plante au démarrage après le paiement, encore un bug" }, "expectedCategory": "TECHNICAL" },
+  { "input": { "id": "T-012", "subject": "Horaires", "body": "Quand êtes-vous ouverts ?" }, "expectedCategory": "OTHER" },
+  { "input": { "id": "T-013", "subject": "Merci", "body": "Votre équipe est excellente, quel talent" }, "expectedCategory": "OTHER" }
+]
