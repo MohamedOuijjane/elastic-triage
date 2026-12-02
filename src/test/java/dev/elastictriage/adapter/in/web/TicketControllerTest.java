@@ -1,7 +1,6 @@
 package dev.elastictriage.adapter.in.web;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.hamcrest.Matchers.matchesPattern;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
@@ -9,6 +8,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import dev.elastictriage.application.ClassifyTicketUseCase;
 import dev.elastictriage.domain.Category;
@@ -28,12 +28,14 @@ import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.context.annotation.Bean;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.ResultActions;
 
 @WebMvcTest(TicketController.class)
 class TicketControllerTest {
 
   private static final String URL = "/api/v1/tickets/classify";
+  private static final ObjectMapper READER = new ObjectMapper();
 
   @Autowired private MockMvc mvc;
   @Autowired private ObjectMapper json;
@@ -79,6 +81,14 @@ class TicketControllerTest {
     return ticket;
   }
 
+  private static JsonNode body(MvcResult result) throws Exception {
+    return READER.readTree(result.getResponse().getContentAsByteArray());
+  }
+
+  private static void hasGeneratedRequestId(MvcResult result) {
+    assertThat(result.getResponse().getHeader("X-Request-Id")).matches("[0-9a-f-]{36}");
+  }
+
   private ResultActions send(String url, Object ticket) throws Exception {
     return mvc.perform(
         post(url)
@@ -103,7 +113,7 @@ class TicketControllerTest {
   private static void expectFieldError(ResultActions result, String field, String message)
       throws Exception {
     expectProblem(result, 400, "validation")
-        .andExpect(jsonPath("$.errors.length()").value(1))
+        .andExpect(response -> assertThat(body(response).get("errors")).hasSize(1))
         .andExpect(jsonPath("$.errors[0].field").value(field))
         .andExpect(jsonPath("$.errors[0].message").value(message));
   }
@@ -152,7 +162,7 @@ class TicketControllerTest {
   @Test
   void listsEveryInvalidFieldInAStableOrder() throws Exception {
     expectProblem(send(URL, Map.of()), 400, "validation")
-        .andExpect(jsonPath("$.errors.length()").value(3))
+        .andExpect(response -> assertThat(body(response).get("errors")).hasSize(3))
         .andExpect(jsonPath("$.errors[0].field").value("body"))
         .andExpect(jsonPath("$.errors[1].field").value("id"))
         .andExpect(jsonPath("$.errors[2].field").value("subject"));
@@ -211,19 +221,18 @@ class TicketControllerTest {
   @ValueSource(strings = {"", "a b", "évil", "{\"x\":1}"})
   void replacesAnUnsafeRequestId(String requestId) throws Exception {
     mvc.perform(get("/nowhere").header("X-Request-Id", requestId))
-        .andExpect(header().string("X-Request-Id", matchesPattern("[0-9a-f-]{36}")));
+        .andExpect(TicketControllerTest::hasGeneratedRequestId);
   }
 
   @Test
   void replacesATooLongRequestId() throws Exception {
     mvc.perform(get("/nowhere").header("X-Request-Id", "a".repeat(65)))
-        .andExpect(header().string("X-Request-Id", matchesPattern("[0-9a-f-]{36}")));
+        .andExpect(TicketControllerTest::hasGeneratedRequestId);
   }
 
   @Test
   void generatesARequestId() throws Exception {
-    mvc.perform(get("/nowhere"))
-        .andExpect(header().string("X-Request-Id", matchesPattern("[0-9a-f-]{36}")));
+    mvc.perform(get("/nowhere")).andExpect(TicketControllerTest::hasGeneratedRequestId);
   }
 
   @Test
@@ -269,7 +278,7 @@ class TicketControllerTest {
     var ticket = validTicket();
     send(URL + ":batch", Map.of("tickets", java.util.Collections.nCopies(100, ticket)))
         .andExpect(status().isOk())
-        .andExpect(jsonPath("$.results.length()").value(100));
+        .andExpect(response -> assertThat(body(response).get("results")).hasSize(100));
     String message = "must contain between 1 and 100 tickets";
     expectFieldError(
         send(URL + ":batch", Map.of("tickets", java.util.Collections.nCopies(101, ticket))),
