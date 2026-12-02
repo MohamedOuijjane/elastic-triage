@@ -77,12 +77,6 @@
       <artifactId>spring-boot-starter-test</artifactId>
       <scope>test</scope>
     </dependency>
-    <dependency>
-      <groupId>com.tngtech.archunit</groupId>
-      <artifactId>archunit-junit5</artifactId>
-      <version>${archunit.version}</version>
-      <scope>test</scope>
-    </dependency>
   </dependencies>
 
   <build>
@@ -177,6 +171,24 @@
   </build>
 
   <profiles>
+    <!-- ArchUnit's JUnit engine cannot be part of a native test image: -DnativeTests leaves it out. -->
+    <profile>
+      <id>architecture-tests</id>
+      <activation>
+        <property>
+          <name>!nativeTests</name>
+        </property>
+      </activation>
+      <dependencies>
+        <dependency>
+          <groupId>com.tngtech.archunit</groupId>
+          <artifactId>archunit-junit5</artifactId>
+          <version>${archunit.version}</version>
+          <scope>test</scope>
+        </dependency>
+      </dependencies>
+    </profile>
+
     <!-- Native test run: ./mvnw -PnativeTest test (GraalVM required) -->
     <profile>
       <id>nativeTest</id>

@@ -12,7 +12,10 @@ RUN --mount=type=cache,target=/root/.m2 \
 # docker build -f Dockerfile.native --target test .
 FROM build AS test
 COPY src/test src/test
-RUN --mount=type=cache,target=/root/.m2 ./mvnw -B -PnativeTest test -Djacoco.skip
+# Tests tagged jvm-only (ArchUnit, contexts started outside the test framework) cannot be
+# compiled into a native image; they run on the JVM in the regular build.
+RUN for test in $(grep -rl --include='*.java' '@Tag("jvm-only")' src/test); do rm "$test"; done
+RUN --mount=type=cache,target=/root/.m2 ./mvnw -B -PnativeTest -DnativeTests test -Djacoco.skip
 
 FROM gcr.io/distroless/base-debian12:nonroot
 LABEL org.opencontainers.image.source="https://github.com/MohamedOuijjane/elastic-triage" \
