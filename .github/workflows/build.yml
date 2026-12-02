@@ -78,6 +78,7 @@ jobs:
           severity: CRITICAL
           ignore-unfixed: true
           exit-code: "1"
+          trivyignores: .trivyignore
       - name: Generate SBOM
         uses: anchore/sbom-action@v0
         with:

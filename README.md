@@ -247,6 +247,7 @@ Revenir en arrière : `gcloud run services update-traffic <service> --to-revisio
 - Images sans root : JRE Alpine pour la JVM, distroless pour la native.
 - Trivy bloque le build sur une vulnérabilité critique ; un SBOM CycloneDX accompagne chaque build ; CodeQL analyse le code Java ; Dependabot surveille Maven, Actions, Docker et Terraform.
 - Les erreurs ne divulguent ni trace de pile ni message interne ; la taille des requêtes est bornée.
+- Risques acceptés : Spring Boot 3.5 n'a plus de correctifs libres pour deux CVE de Spring Framework 6.2 (vues XSLT et Server-Sent Events), corrigées seulement en 7.0. Le service n'utilise aucune de ces fonctions ; [.trivyignore](.trivyignore) les justifie avec une date d'expiration, et un test d'architecture échoue si l'une d'elles apparaît. Tomcat est forcé en 10.1.62 pour ses propres correctifs.
 
 ## Coûts
 

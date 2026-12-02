@@ -54,6 +54,19 @@ class ArchitectureTest {
           .dependOnClassesThat()
           .resideInAPackage("..adapter.in..");
 
+  /** Keeps the risks accepted in .trivyignore out of reach. */
+  @ArchTest
+  static final ArchRule noXsltViewsOrServerSentEvents =
+      noClasses()
+          .should()
+          .dependOnClassesThat()
+          .haveFullyQualifiedName("org.springframework.web.servlet.view.xslt.XsltView")
+          .orShould()
+          .dependOnClassesThat()
+          .haveFullyQualifiedName(
+              "org.springframework.web.servlet.mvc.method.annotation.SseEmitter")
+          .because("CVE-2026-47884 and CVE-2026-47890 are accepted on the premise they are unused");
+
   @ArchTest
   static final ArchRule packagesAreFreeOfCycles =
       SlicesRuleDefinition.slices().matching("dev.elastictriage.(*)..").should().beFreeOfCycles();
