@@ -30,7 +30,7 @@ jobs:
       - name: Tests, coverage gate and architecture rules
         run: ./mvnw -B verify
       - name: Mutation testing
-        run: ./mvnw -B -Ppit -DskipTests -Dspotless.check.skip -Djacoco.skip test-compile org.pitest:pitest-maven:mutationCoverage
+        run: ./mvnw -B -Ppit -Dmaven.test.skip.exec=true -Dspotless.check.skip -Djacoco.skip test-compile org.pitest:pitest-maven:mutationCoverage
       - name: Upload reports
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v7
