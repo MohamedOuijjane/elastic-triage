@@ -1,0 +1,6 @@
+project_id      = "my-project"
+jvm_image       = "europe-west1-docker.pkg.dev/my-project/elastic-triage/jvm@sha256:…"
+native_image    = "europe-west1-docker.pkg.dev/my-project/elastic-triage/native@sha256:…"
+billing_account = "XXXXXX-XXXXXX-XXXXXX"
+budget_amount   = 5
+alert_email     = "alerts@example.com"

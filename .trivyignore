@@ -1,0 +1,13 @@
+# Accepted risks. Each entry names the vulnerable feature, why the service is not exposed,
+# and an expiry date after which the scan fails again and the decision must be revisited.
+#
+# Spring Framework 6.2.19 is the last open-source 6.2 release; both fixes ship in 7.0.9
+# (Spring Boot 4). ArchitectureTest fails the build if either feature is ever used.
+
+# Spring MVC XsltView: remote code execution via improper path limitation.
+# Not exposed: the service renders JSON only and never uses XsltView.
+CVE-2026-47884 exp:2027-03-31
+
+# Spring MVC Server-Sent Events with views: stream corruption.
+# Not exposed: the service has no SSE endpoint and never uses SseEmitter.
+CVE-2026-47890 exp:2027-03-31

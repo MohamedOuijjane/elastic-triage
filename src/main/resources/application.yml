@@ -1,0 +1,86 @@
+spring:
+  application:
+    name: elastic-triage
+  threads:
+    virtual:
+      enabled: true
+  lifecycle:
+    # Cloud Run allows 10 s after SIGTERM, telemetry flush included.
+    timeout-per-shutdown-phase: 6s
+
+server:
+  port: ${PORT:8080}
+  shutdown: graceful
+
+logging:
+  structured:
+    format:
+      console: dev.elastictriage.adapter.out.telemetry.CloudLoggingFormatter
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health
+      discovery:
+        enabled: false
+  endpoint:
+    health:
+      probes:
+        enabled: true
+      group:
+        liveness:
+          additional-path: "server:/healthz"
+        readiness:
+          include: readinessState,ruleset
+          additional-path: "server:/readyz"
+  # Cloud Run decides which requests are sampled; its decision is propagated.
+  tracing:
+    sampling:
+      probability: 1.0
+  opentelemetry:
+    resource-attributes:
+      gcp.project_id: ${triage.telemetry.project-id}
+
+# Published on purpose: the API is public and documents itself.
+springdoc:
+  api-docs:
+    enabled: true
+  swagger-ui:
+    enabled: true
+    path: /swagger-ui.html
+
+triage:
+  # Extra deterministic CPU work per request, for load experiments. 0 = off.
+  cpu-cost:
+    iterations: 0
+  telemetry:
+    enabled: false
+    project-id: ${GOOGLE_CLOUD_PROJECT:local}
+    region: ${GOOGLE_CLOUD_REGION:local}
+    service: ${K_SERVICE:elastic-triage}
+  rules:
+    version: "2026.12.1"
+    categories:
+      security:
+        - { keyword: "piratage", weight: 5 }
+        - { keyword: "piraté", weight: 5 }
+        - { keyword: "hack", weight: 5 }
+        - { keyword: "mot de passe volé", weight: 5 }
+        - { keyword: "fraude", weight: 4 }
+        - { keyword: "phishing", weight: 5 }
+        - { keyword: "compte compromis", weight: 5 }
+      billing:
+        - { keyword: "facture", weight: 3 }
+        - { keyword: "paiement", weight: 3 }
+        - { keyword: "remboursement", weight: 3 }
+        - { keyword: "débité", weight: 3 }
+        - { keyword: "prélèvement", weight: 3 }
+        - { keyword: "abonnement", weight: 2 }
+      technical:
+        - { keyword: "bug", weight: 3 }
+        - { keyword: "erreur", weight: 2 }
+        - { keyword: "plante", weight: 3 }
+        - { keyword: "ne fonctionne pas", weight: 3 }
+        - { keyword: "lent", weight: 1 }
+        - { keyword: "connexion impossible", weight: 3 }
