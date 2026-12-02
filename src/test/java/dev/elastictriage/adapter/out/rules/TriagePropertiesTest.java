@@ -3,6 +3,7 @@ package dev.elastictriage.adapter.out.rules;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import dev.elastictriage.domain.Category;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -10,6 +11,8 @@ import org.springframework.boot.context.properties.EnableConfigurationProperties
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 import org.springframework.context.annotation.Configuration;
 
+/** Runs on the JVM only: not supported in a native test image. */
+@Tag("jvm-only")
 class TriagePropertiesTest {
 
   @Configuration

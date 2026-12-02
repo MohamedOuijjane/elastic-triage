@@ -8,7 +8,10 @@ import com.tngtech.archunit.junit.AnalyzeClasses;
 import com.tngtech.archunit.junit.ArchTest;
 import com.tngtech.archunit.lang.ArchRule;
 import com.tngtech.archunit.library.dependencies.SlicesRuleDefinition;
+import org.junit.jupiter.api.Tag;
 
+/** Runs on the JVM only: not supported in a native test image. */
+@Tag("jvm-only")
 @AnalyzeClasses(
     packages = "dev.elastictriage",
     importOptions = ImportOption.DoNotIncludeTests.class)

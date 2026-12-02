@@ -2,6 +2,7 @@ package dev.elastictriage;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.SpringApplication;
 import org.springframework.boot.availability.ApplicationAvailability;
@@ -10,6 +11,8 @@ import org.springframework.boot.availability.ReadinessState;
 import org.springframework.context.ApplicationListener;
 import org.springframework.context.ConfigurableApplicationContext;
 
+/** Runs on the JVM only: not supported in a native test image. */
+@Tag("jvm-only")
 class ReadinessShutdownTest {
 
   @Test

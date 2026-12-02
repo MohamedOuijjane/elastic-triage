@@ -42,8 +42,12 @@ management:
     resource-attributes:
       gcp.project_id: ${triage.telemetry.project-id}
 
+# Published on purpose: the API is public and documents itself.
 springdoc:
+  api-docs:
+    enabled: true
   swagger-ui:
+    enabled: true
     path: /swagger-ui.html
 
 triage:

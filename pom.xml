@@ -95,6 +95,13 @@
       <plugin>
         <groupId>org.graalvm.buildtools</groupId>
         <artifactId>native-maven-plugin</artifactId>
+        <configuration>
+          <buildArgs>
+            <!-- Everything but libc is linked statically, for a distroless base. -->
+            <buildArg>-H:+UnlockExperimentalVMOptions</buildArg>
+            <buildArg>-H:+StaticExecutableWithDynamicLibC</buildArg>
+          </buildArgs>
+        </configuration>
       </plugin>
 
       <plugin>
@@ -170,6 +177,22 @@
   </build>
 
   <profiles>
+    <!-- Native test run: ./mvnw -PnativeTest test (GraalVM required) -->
+    <profile>
+      <id>nativeTest</id>
+      <build>
+        <plugins>
+          <plugin>
+            <groupId>org.apache.maven.plugins</groupId>
+            <artifactId>maven-surefire-plugin</artifactId>
+            <configuration>
+              <excludedGroups>jvm-only</excludedGroups>
+            </configuration>
+          </plugin>
+        </plugins>
+      </build>
+    </profile>
+
     <!-- Mutation testing of the domain: ./mvnw -Ppit verify -->
     <profile>
       <id>pit</id>
