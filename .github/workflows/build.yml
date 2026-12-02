@@ -51,6 +51,9 @@ jobs:
           tflint_version: v0.66.0
       - name: Terraform
         working-directory: infra
+        env:
+          # tflint downloads its Google ruleset from GitHub releases.
+          GITHUB_TOKEN: ${{ github.token }}
         run: |
           terraform fmt -recursive -check
           terraform -chdir=envs/prod init -backend=false -input=false
