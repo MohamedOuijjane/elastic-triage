@@ -1,0 +1,23 @@
+# syntax=docker/dockerfile:1
+
+FROM ghcr.io/graalvm/native-image-community:21 AS build
+WORKDIR /build
+COPY mvnw pom.xml ./
+COPY .mvn .mvn
+RUN --mount=type=cache,target=/root/.m2 ./mvnw -B -q dependency:go-offline
+COPY src/main src/main
+RUN --mount=type=cache,target=/root/.m2 \
+    ./mvnw -B -Pnative native:compile -DskipTests -Dspotless.check.skip
+
+# docker build -f Dockerfile.native --target test .
+FROM build AS test
+COPY src/test src/test
+RUN --mount=type=cache,target=/root/.m2 ./mvnw -B -PnativeTest test -Djacoco.skip
+
+FROM gcr.io/distroless/base-debian12:nonroot
+LABEL org.opencontainers.image.source="https://github.com/MohamedOuijjane/elastic-triage" \
+      org.opencontainers.image.description="Ticket classification API, native image" \
+      org.opencontainers.image.licenses="MIT"
+COPY --from=build /build/target/elastic-triage /app/elastic-triage
+EXPOSE 8080
+ENTRYPOINT ["/app/elastic-triage"]
