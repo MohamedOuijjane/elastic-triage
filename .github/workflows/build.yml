@@ -1,0 +1,99 @@
+name: build
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  build:
+    name: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "21"
+          cache: maven
+
+      - name: Formatting
+        run: ./mvnw -B spotless:check
+      - name: Tests, coverage gate and architecture rules
+        run: ./mvnw -B verify
+      - name: Mutation testing
+        run: ./mvnw -B -Ppit -DskipTests -Dspotless.check.skip -Djacoco.skip test-compile org.pitest:pitest-maven:mutationCoverage
+      - name: Upload reports
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: reports
+          path: |
+            target/surefire-reports
+            target/site/jacoco
+            target/pit-reports
+          if-no-files-found: ignore
+
+      - uses: hashicorp/setup-terraform@v4
+        with:
+          terraform_version: 1.17.2
+          terraform_wrapper: false
+      - uses: terraform-linters/setup-tflint@v6
+        with:
+          tflint_version: v0.66.0
+      - name: Terraform
+        working-directory: infra
+        run: |
+          terraform fmt -recursive -check
+          terraform -chdir=envs/prod init -backend=false -input=false
+          terraform -chdir=envs/prod validate
+          tflint --init --config "$PWD/.tflint.hcl"
+          tflint --recursive --config "$PWD/.tflint.hcl"
+
+      - uses: docker/setup-buildx-action@v4
+      - name: Build JVM image
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          load: true
+          tags: elastic-triage:ci
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+      - name: Scan image
+        # v0.36.0, pinned by commit
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25
+        with:
+          image-ref: elastic-triage:ci
+          severity: CRITICAL
+          ignore-unfixed: true
+          exit-code: "1"
+      - name: Generate SBOM
+        uses: anchore/sbom-action@v0
+        with:
+          image: elastic-triage:ci
+          format: cyclonedx-json
+          artifact-name: sbom.cdx.json
+
+  native-test:
+    name: native-test
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+      - uses: docker/setup-buildx-action@v4
+      - name: Run the test suite as a native image
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          file: Dockerfile.native
+          target: test
+          cache-from: type=gha,scope=native
+          cache-to: type=gha,scope=native,mode=max

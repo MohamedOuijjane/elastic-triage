@@ -1,0 +1,89 @@
+name: deploy
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy
+  cancel-in-progress: false
+
+env:
+  REGION: europe-west1
+  REGISTRY: europe-west1-docker.pkg.dev/${{ vars.GCP_PROJECT_ID }}/elastic-triage
+
+jobs:
+  deploy:
+    name: deploy ${{ matrix.variant }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      id-token: write
+    strategy:
+      fail-fast: true
+      matrix:
+        include:
+          - variant: jvm
+            dockerfile: Dockerfile
+          - variant: native
+            dockerfile: Dockerfile.native
+    steps:
+      - uses: actions/checkout@v7
+
+      - id: auth
+        uses: google-github-actions/auth@v3
+        with:
+          workload_identity_provider: ${{ vars.GCP_WIF_PROVIDER }}
+          service_account: ${{ vars.GCP_DEPLOY_SA }}
+      - uses: google-github-actions/setup-gcloud@v3
+      - run: gcloud auth configure-docker "${REGION}-docker.pkg.dev" --quiet
+
+      - uses: docker/setup-buildx-action@v4
+      - id: build
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          file: ${{ matrix.dockerfile }}
+          push: true
+          tags: |
+            ${{ env.REGISTRY }}/${{ matrix.variant }}:${{ github.ref_name }}
+            ${{ env.REGISTRY }}/${{ matrix.variant }}:${{ github.sha }}
+          cache-from: type=gha,scope=${{ matrix.variant }}
+          cache-to: type=gha,scope=${{ matrix.variant }},mode=max
+
+      - name: Deploy a tagged revision without traffic
+        id: deploy
+        env:
+          SERVICE: elastic-triage-${{ matrix.variant }}
+          IMAGE: ${{ env.REGISTRY }}/${{ matrix.variant }}@${{ steps.build.outputs.digest }}
+        run: |
+          tag="r-$(echo "${GITHUB_REF_NAME}" | tr '[:upper:].' '[:lower:]-')"
+          gcloud run deploy "$SERVICE" --region "$REGION" --image "$IMAGE" \
+            --no-traffic --tag "$tag" --quiet
+          url="$(gcloud run services describe "$SERVICE" --region "$REGION" \
+            --format=json | jq -r --arg tag "$tag" '.status.traffic[] | select(.tag == $tag) | .url')"
+          echo "url=$url" >> "$GITHUB_OUTPUT"
+          echo "service=$SERVICE" >> "$GITHUB_OUTPUT"
+
+      - name: Smoke test the tagged revision
+        run: bench/scripts/smoke.sh "${{ steps.deploy.outputs.url }}"
+
+      - name: Shift all traffic to the new revision
+        run: gcloud run services update-traffic "${{ steps.deploy.outputs.service }}" --region "$REGION" --to-latest --quiet
+
+  release:
+    name: release
+    needs: deploy
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" --generate-notes --verify-tag

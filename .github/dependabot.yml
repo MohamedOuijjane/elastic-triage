@@ -1,0 +1,29 @@
+version: 2
+updates:
+  - package-ecosystem: maven
+    directory: /
+    schedule:
+      interval: weekly
+    ignore:
+      # The service stays on the Spring Boot 3 line; springdoc 3 targets Spring Boot 4.
+      - dependency-name: "org.springframework.boot:*"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "org.springdoc:*"
+        update-types: ["version-update:semver-major"]
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+  - package-ecosystem: docker
+    directories: ["/"]
+    schedule:
+      interval: weekly
+    ignore:
+      - dependency-name: "*temurin*"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "graalvm/native-image-community"
+        update-types: ["version-update:semver-major"]
+  - package-ecosystem: terraform
+    directories: ["/infra/envs/prod", "/infra/modules/*"]
+    schedule:
+      interval: weekly
