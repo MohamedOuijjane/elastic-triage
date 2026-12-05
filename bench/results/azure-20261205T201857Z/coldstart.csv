@@ -1,0 +1,6 @@
+service,run,time_to_first_response_ms,status
+elastic-triage-native,1,34032,200
+elastic-triage-native,2,22014,200
+elastic-triage-native,3,30484,200
+elastic-triage-native,4,27012,200
+elastic-triage-native,5,16666,200
