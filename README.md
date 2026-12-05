@@ -204,7 +204,7 @@ Seuils k6 : p95 < 300 ms et moins de 1 % d'erreurs. `bench-compare` nécessite `
 
 ### Résultats
 
-Mesuré le 5 décembre 2026 sur Azure Container Apps (`francecentral`, Consumption, 1 vCPU / 2 Gio par réplica), k6 lancé depuis un poste en France. Données brutes, graphiques et rapport : [bench/results/azure-20261205T201857Z/](bench/results/azure-20261205T201857Z/report.md).
+Mesuré le 5 décembre 2026 sur Azure Container Apps (`francecentral`, Consumption, 1 vCPU / 2 Gio par réplica), k6 lancé depuis un poste à Agadir (Maroc). Données brutes, graphiques et rapport : [bench/results/azure-20261205T201857Z/](bench/results/azure-20261205T201857Z/report.md).
 
 | Application | Requêtes | p95 k6 (ms) | Erreurs (%) | Débit (req/s) | Réplicas max | Temps de réponse moyen côté serveur (ms) | Retour à zéro (s) |
 |---|---|---|---|---|---|---|---|
@@ -217,7 +217,7 @@ Mesuré le 5 décembre 2026 sur Azure Container Apps (`francecentral`, Consumpti
 
 Ce que montrent ces chiffres :
 
-- **Charge** : à 200 req/s, l'application élastique passe à 4 réplicas dès la première minute, alors qu'un réplica unique tient le même profil avec un p95 plus bas. Le classement coûte environ 2 ms côté serveur : la règle HTTP ajoute des réplicas d'après le volume de requêtes, bien avant que le CPU ne sature. L'essentiel du p95 mesuré par k6 est le trajet réseau entre le client et la région.
+- **Charge** : à 200 req/s, l'application élastique passe à 4 réplicas dès la première minute, alors qu'un réplica unique tient le même profil avec un p95 plus bas. Le classement coûte environ 2 ms côté serveur : la règle HTTP ajoute des réplicas d'après le volume de requêtes, bien avant que le CPU ne sature. L'essentiel du p95 mesuré par k6 est le trajet réseau entre le client (Agadir) et la région France Central.
 - **Retour à zéro** : 454 s après la fin de la charge, soit la période de refroidissement de 300 s plus l'arrêt progressif des réplicas.
 - **Démarrage à froid** : le processus natif démarre en moins d'une demi-seconde (0,37 s en local) ; le reste appartient à la plateforme. D'après les logs système (`ContainerAppSystemLogs_CL`), pour l'essai de 27,0 s : environ 13 s avant que KEDA n'active le déploiement (`s0-upstream_rq_total`), 2 s de planification, 3,6 s de téléchargement de l'image (64 Mo), environ 7 s de création et de démarrage du conteneur. L'attente de l'activation varie d'un essai à l'autre (6 s pour l'essai de 16,7 s) et explique l'essentiel de l'écart entre les essais. Pour une première réponse rapide après une longue inactivité, `min_replicas = 1` supprime le démarrage à froid au prix d'un réplica toujours facturé.
 
