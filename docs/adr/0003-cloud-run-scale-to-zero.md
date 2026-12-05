@@ -1,6 +1,6 @@
 # 3. Cloud Run with scale to zero instead of a managed Kubernetes cluster
 
-Status: accepted
+Status: superseded by [ADR 8](0008-azure-container-apps-instead-of-cloud-run.md)
 
 ## Context
 

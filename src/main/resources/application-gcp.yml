@@ -1,0 +1,17 @@
+# Google Cloud Run (secondary platform): SPRING_PROFILES_ACTIVE=gcp.
+# Cloud Logging format, metrics to Cloud Monitoring, traces to Cloud Trace.
+logging:
+  structured:
+    format:
+      console: dev.elastictriage.adapter.out.telemetry.CloudLoggingFormatter
+
+management:
+  opentelemetry:
+    resource-attributes:
+      gcp.project_id: ${triage.telemetry.project-id}
+
+triage:
+  telemetry:
+    enabled: ${TRIAGE_TELEMETRY_ENABLED:true}
+    # Cloud Monitoring receives the metrics already.
+    log-metrics: false

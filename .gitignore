@@ -16,6 +16,8 @@ target/
 *.tfplan
 infra/envs/prod/terraform.tfvars
 infra/envs/prod/backend.hcl
+infra/azure/terraform.tfvars
+infra/azure/image.auto.tfvars
 gha-creds-*.json
 __pycache__/
 .venv/

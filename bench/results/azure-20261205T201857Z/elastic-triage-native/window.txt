@@ -1,0 +1,3 @@
+start=2026-12-05T20:19:02Z
+end=2026-12-05T20:24:08Z
+url=https://elastic-triage-native.delightfulground-07f27995.francecentral.azurecontainerapps.io
