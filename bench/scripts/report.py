@@ -2,7 +2,8 @@
 
 Usage: report.py <results dir>
 Reads, when present: <service>/k6-summary.json, <service>/*.csv, <service>/scale-to-zero.txt,
-coldstart.csv.
+coldstart.csv. Cloud Run runs write instances.csv and latency_p95.csv; Azure Container Apps runs
+write replicas.csv and latency_avg.csv.
 """
 
 import csv
@@ -25,8 +26,10 @@ def read_csv(path):
 def k6_row(service_dir):
     summary = json.loads((service_dir / "k6-summary.json").read_text())
     m = summary["metrics"]
-    instances = service_dir / "instances.csv"
-    peak = max((float(r["instances"]) for r in read_csv(instances)), default=0) if instances.exists() else None
+    peak = None
+    for file, column in (("instances.csv", "instances"), ("replicas.csv", "replicas")):
+        if (service_dir / file).exists():
+            peak = max((float(r[column]) for r in read_csv(service_dir / file)), default=0)
     zero = None
     zero_file = service_dir / "scale-to-zero.txt"
     if zero_file.exists():
@@ -111,6 +114,8 @@ def main(results_dir):
         chart(results, "instances.csv", "instances", "Instances", "instances"),
         chart(results, "latency_p95.csv", "p95_ms", "Latency p95 (Cloud Run)", "ms"),
         chart(results, "requests.csv", "requests_per_s", "Requests", "req/s"),
+        chart(results, "replicas.csv", "replicas", "Replicas (Azure Monitor)", "replicas"),
+        chart(results, "latency_avg.csv", "avg_ms", "Average response time (Azure Monitor)", "ms"),
     ]
     cold, cold_chart = coldstart(results)
     parts = [f"# Benchmark report — {results.name}\n", "## Load profile\n", markdown_table(load)]
