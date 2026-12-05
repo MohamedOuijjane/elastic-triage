@@ -1,40 +1,44 @@
 # Elastic Triage
 
 [![build](https://github.com/MohamedOuijjane/elastic-triage/actions/workflows/build.yml/badge.svg)](https://github.com/MohamedOuijjane/elastic-triage/actions/workflows/build.yml)
+[![deploy-azure](https://github.com/MohamedOuijjane/elastic-triage/actions/workflows/deploy-azure.yml/badge.svg)](https://github.com/MohamedOuijjane/elastic-triage/actions/workflows/deploy-azure.yml)
 [![codeql](https://github.com/MohamedOuijjane/elastic-triage/actions/workflows/codeql.yml/badge.svg)](https://github.com/MohamedOuijjane/elastic-triage/actions/workflows/codeql.yml)
+![Azure Container Apps](https://img.shields.io/badge/Azure-Container%20Apps-0078d4)
 ![Java 21](https://img.shields.io/badge/Java-21-blue)
 ![Spring Boot 3.5](https://img.shields.io/badge/Spring%20Boot-3.5-6db33f)
 ![GraalVM](https://img.shields.io/badge/GraalVM-native%20image-orange)
 ![Terraform](https://img.shields.io/badge/Terraform-1.9%2B-7b42bc)
 [![License: MIT](https://img.shields.io/badge/license-MIT-lightgrey)](LICENSE)
 
-API de classification de tickets de support sur Google Cloud Run : elle démarre de zéro quand les demandes arrivent, absorbe les pics jusqu'à quatre instances, puis revient à zéro au repos.
+API de classification de tickets de support sur **Azure Container Apps** : elle démarre de zéro réplica quand les demandes arrivent, absorbe les pics jusqu'à quatre réplicas, puis revient à zéro au repos. Image native GraalVM, infrastructure en Terraform, mesures avec k6 et Azure Monitor.
+
+Une variante Google Cloud Run, complète, reste dans le dépôt : [docs/alternatives/cloud-run.md](docs/alternatives/cloud-run.md).
 
 ## Le problème
 
 Le trafic d'un support client arrive par vagues : une panne, une facturation ratée ou une campagne marketing multiplient les tickets en quelques minutes, puis tout retombe. Une capacité fixe est soit surdimensionnée, donc payée à ne rien faire la nuit, soit sous-dimensionnée, donc saturée au moment où elle compte.
 
-Cloud Run facture le temps de traitement des requêtes. Avec un minimum de zéro instance, un service au repos ne coûte rien ; sous la charge, il ajoute des instances en quelques secondes. La contrepartie est le **démarrage à froid** : la première requête après une période d'inactivité attend qu'une instance démarre. Ce dépôt mesure ce compromis, et le réduit avec une image native GraalVM.
+Azure Container Apps, en plan Consumption, facture à la seconde le temps où des réplicas tournent. Avec un minimum de zéro réplica, un service au repos ne coûte rien ; sous la charge, une règle de mise à l'échelle HTTP (KEDA) ajoute des réplicas. La contrepartie est le **démarrage à froid** : la première requête après une période d'inactivité attend qu'un réplica soit planifié, que l'image soit tirée et que le processus démarre. Ce dépôt mesure ce compromis, et réduit la part du processus avec une image native GraalVM.
 
 ## Architecture
 
 ```mermaid
 flowchart LR
-  client([Client]) -->|HTTPS| run[Cloud Run<br/>elastic-triage-native / -jvm]
-  run --> i1[instance 1]
-  run --> i2[instance …]
-  run --> i4[instance 4]
+  client([Client]) -->|HTTPS| ingress[Ingress externe<br/>Container Apps]
+  ingress --> app[Container App<br/>elastic-triage-native]
+  scaler[Règle HTTP KEDA<br/>20 requêtes simultanées] -.-> app
+  app --> r1[réplica 1]
+  app --> r2[réplica …]
+  app --> r4[réplica 4]
 
   subgraph delivery[Livraison]
-    gha[GitHub Actions] -->|OIDC| wif[Workload Identity<br/>Federation]
-    wif --> ar[Artifact Registry]
-    ar --> run
+    gha[GitHub Actions] -->|OIDC| fic[Identité managée<br/>identifiant fédéré]
+    fic --> acr[Azure Container Registry]
   end
+  acr -->|AcrPull, identité managée| app
 
-  i1 -. logs JSON .-> logging[Cloud Logging]
-  i1 -. traces OTLP .-> trace[Cloud Trace]
-  i1 -. métriques .-> monitoring[Cloud Monitoring]
-  logging <-. trace id .-> trace
+  r1 -. logs et métriques JSON sur stdout .-> logs[Log Analytics]
+  app -. Replicas, Requests, ResponseTime .-> monitor[Azure Monitor]
 ```
 
 Le service suit une architecture hexagonale : le cœur métier ne connaît ni Spring ni Google Cloud, et des tests ArchUnit le vérifient à chaque build.
@@ -137,113 +141,120 @@ Les autres erreurs suivent le même format : JSON mal formé (`400`), chemin inc
 
 ## Démarrage rapide
 
-Prérequis : Java 21 et Docker. Pour le déploiement : `gcloud`, Terraform 1.9+ et un projet Google Cloud avec facturation.
+Prérequis : Java 21 et Docker. Pour le déploiement : Azure CLI (`az login`), Terraform 1.9+ et un abonnement Azure.
 
 ```bash
 make run             # service sur http://localhost:8080
 make build           # tests, couverture, formatage, règles d'architecture
 make image           # image JVM
-make image-native    # image native (≈ 8 min, 7 Go de RAM pour la compilation)
+make image-native    # image native (≈ 8 min ; NATIVE_BUILDER_JVM_ARGS=-Xmx6g si la mémoire manque)
 docker run --rm -p 8080:8080 elastic-triage:native
 ```
 
-Déploiement sur Google Cloud :
+Déploiement sur Azure Container Apps (région `francecentral` par défaut, `AZ_LOCATION=...` pour une autre) :
 
 ```bash
-gcloud config set project <project-id>
-make bootstrap       # bucket versionné pour l'état Terraform (une fois)
-make push            # images dans Artifact Registry
-# renseigner infra/envs/prod/terraform.tfvars (voir terraform.tfvars.example),
-# avec les digests des images poussées
-make infra-plan
-make infra-apply
+az login
+make plan apply      # 1) groupe de ressources, ACR, Log Analytics, environnement, identités, budget
+make push            # 2) image native dans ACR ; son digest est écrit dans infra/azure/image.auto.tfvars
+make plan apply      #    crée l'application Container Apps avec ce digest
+make smoke           # /readyz, puis un ticket par catégorie, sur l'URL publique
+make url             # URL publique
+make azure-github    # variables du dépôt et environnement GitHub « azure » pour le workflow de release
 ```
 
-Les sorties Terraform donnent les URL des services et les trois variables à déclarer dans le dépôt GitHub (`GCP_PROJECT_ID`, `GCP_WIF_PROVIDER`, `GCP_DEPLOY_SA`). Ensuite, chaque tag `v*` déploie automatiquement ; `make deploy` fait la même chose depuis un poste.
+Deux étapes, parce qu'une application Container Apps ne peut pas être créée sans image à tirer. Ensuite, chaque tag `v*` déploie automatiquement ; `make deploy` fait la même chose depuis un poste. `make destroy` supprime tout.
 
-## Élasticité sur Cloud Run
+## Élasticité sur Azure Container Apps
 
 | Réglage | Valeur | Effet |
 |---|---|---|
-| Instances min / max | 0 / 4 | zéro coût au repos ; plafond de coût et de charge |
-| Concurrence | 20 | une instance traite 20 requêtes à la fois ; au-delà, Cloud Run en démarre une autre |
-| CPU / mémoire | 1 vCPU / 512 Mio | par instance |
-| Allocation CPU | pendant les requêtes | pas de CPU facturé entre les requêtes |
-| Startup CPU boost | activé | CPU supplémentaire pendant le démarrage |
+| Réplicas min / max | 0 / 4 | zéro coût au repos ; plafond de coût et de charge |
+| Règle de mise à l'échelle | HTTP, `concurrentRequests = 20` | au-delà de 20 requêtes simultanées par réplica, KEDA en ajoute un |
+| CPU / mémoire | 1 vCPU / 2 Gio | par réplica ; en Consumption, la mémoire vaut deux fois le CPU |
+| Profil | Consumption | facturé à la seconde d'activité, rien à zéro réplica |
 | Sonde de démarrage | `/readyz` | aucune requête avant que les règles soient compilées |
-| Délai de requête | 30 s | |
+| Sondes de disponibilité / vivacité | `/readyz` / `/healthz` | |
+| Révisions | mode unique | la révision précédente sert jusqu'à ce que la nouvelle soit prête |
 
-Cloud Run décide du nombre d'instances à partir des requêtes en cours et de l'utilisation CPU : avec une concurrence de 20, 60 requêtes simultanées demandent au moins trois instances. Quand le trafic s'arrête, les instances inactives sont arrêtées après quelques minutes, jusqu'à zéro.
+La règle HTTP de KEDA vise 20 requêtes simultanées par réplica. En pratique, elle réagit vite au volume : à 200 req/s, l'application atteint ses 4 réplicas dès la première minute, alors que chaque requête ne prend que 2 ms côté serveur (voir les [résultats](#résultats)). Quand le trafic s'arrête, les réplicas sont arrêtés après une période de refroidissement (300 s par défaut), jusqu'à zéro.
 
-**Démarrages à froid.** Une instance JVM charge des milliers de classes et prépare le contexte Spring au premier démarrage. Deux leviers :
+**Démarrages à froid.** Depuis zéro, Container Apps doit planifier un réplica, tirer l'image depuis ACR, puis démarrer le processus. L'**image native** (compilée à l'avance par GraalVM, contexte Spring pré-calculé) réduit la dernière étape au minimum : le processus démarre en moins d'une demi-seconde. Les deux premières dépendent de la plateforme ; les [mesures](#résultats) montrent qu'elles dominent.
 
-- l'**image JVM** embarque une archive CDS (Class Data Sharing) produite pendant le build ;
-- l'**image native** est compilée à l'avance par GraalVM : pas de JIT à chauffer, contexte Spring pré-calculé (AOT), mémoire plus faible.
+**Arrêt propre.** À l'arrêt d'un réplica, Container Apps envoie `SIGTERM` puis laisse 30 secondes : le service termine les requêtes en cours (arrêt gracieux, 6 s).
 
-Les deux images tournent côte à côte (`elastic-triage-jvm` et `elastic-triage-native`) pour les comparer avec le même trafic.
+### Suivre l'élasticité dans le portail
 
-**Arrêt propre.** À l'arrêt d'une instance, Cloud Run envoie `SIGTERM` puis laisse 10 secondes : le service termine les requêtes en cours (arrêt gracieux, 6 s), puis envoie les dernières traces et métriques.
-
-### Suivre l'élasticité dans la console
-
-- **Nombre d'instances** : Cloud Run → service → *Métriques* → *Nombre d'instances de conteneur* (actives et inactives), ou le tableau de bord *Elastic Triage* dans Cloud Monitoring.
-- **Latence** : même page, *Latences des requêtes* (p50, p95, p99), ou l'explorateur de métriques avec `run.googleapis.com/request_latencies`.
-- **Retour à zéro** : après une charge, le graphique *Instances* redescend jusqu'à 0 ; `bench/scripts/scale-to-zero.sh` mesure ce délai.
+- **Réplicas** : Container App → *Surveillance* → *Métriques* → *Replica Count* (`Replicas`), ou `az containerapp replica list`.
+- **Requêtes et latence** : mêmes métriques, `Requests` et `ResponseTime` (moyenne côté serveur).
+- **Retour à zéro** : après une charge, `Replicas` redescend jusqu'à 0 ; `bench/scripts/azure/scale-to-zero.sh` mesure ce délai.
 
 ## Benchmarks
 
-Chaque commande écrit ses résultats dans `bench/results/<horodatage>/`.
+Chaque commande écrit ses résultats dans `bench/results/<horodatage>/`. k6 est pris dans le `PATH`, ou lancé depuis son image Docker s'il n'est pas installé.
 
 | Commande | Mesure |
 |---|---|
-| `make bench-load` | profil k6 (montée, pic, retour au calme) sur chaque service ; export des séries Cloud Monitoring (instances, requêtes, latence) en CSV ; délai de retour à zéro |
-| `make bench-coldstart` | temps jusqu'à la première réponse depuis zéro instance, JVM et native, 5 fois chacun |
-| `make bench-compare` | même profil sur un service fixé à 1 instance et sur le service élastique (0 à 4) |
+| `make bench-load` | profil k6 (montée à 200 req/s, pic de 3 min, retour au calme) ; export Azure Monitor (`Replicas`, `Requests`, `ResponseTime`) en CSV sur la fenêtre du test ; délai de retour à zéro réplica |
+| `make bench-coldstart` | temps jusqu'à la première réponse depuis zéro réplica, image native, 5 fois |
+| `make bench-compare` | même profil sur une application fixée à 1 réplica et sur l'application élastique (0 à 4) |
 | `make report` | `report.md` avec tableaux et graphiques |
 
-Seuils k6 : p95 < 300 ms et moins de 1 % d'erreurs. `bench-compare` nécessite `fixed_capacity_service = true` dans Terraform, à remettre à `false` ensuite : une instance toujours allumée est facturée.
+Seuils k6 : p95 < 300 ms et moins de 1 % d'erreurs. `bench-compare` nécessite `fixed_capacity_app = true` dans Terraform, à remettre à `false` juste après : un réplica toujours allumé est facturé.
 
 ### Résultats
 
-Ces tableaux sont remplis à partir d'exécutions réelles ; ils restent vides tant qu'aucune n'a été faite.
+Mesuré le 5 décembre 2026 sur Azure Container Apps (`francecentral`, Consumption, 1 vCPU / 2 Gio par réplica), k6 lancé depuis un poste en France. Données brutes, graphiques et rapport : [bench/results/azure-20261205T201857Z/](bench/results/azure-20261205T201857Z/report.md).
 
-| Service | p95 (ms) | Erreurs (%) | Débit (req/s) | Instances max | Retour à zéro (s) |
-|---|---|---|---|---|---|
-| fixe (1 instance) | | | | | |
-| élastique JVM (0–4) | | | | | |
-| élastique native (0–4) | | | | | |
+| Application | Requêtes | p95 k6 (ms) | Erreurs (%) | Débit (req/s) | Réplicas max | Temps de réponse moyen côté serveur (ms) | Retour à zéro (s) |
+|---|---|---|---|---|---|---|---|
+| fixe (1 réplica) | 47 954 | 58,1 | 0,00 | 159,8 | 1 | 1 à 2 | sans objet |
+| élastique native (0–4) | 48 048 | 74,2 | 0,00 | 160,2 | 4 | 1,75 à 6 | 454 |
 
-| Démarrage à froid | Médiane (ms) | Min (ms) | Max (ms) |
-|---|---|---|---|
-| JVM | | | |
-| native | | | |
+| Démarrage à froid (native, depuis zéro réplica) | Essais | Médiane (ms) | Min (ms) | Max (ms) |
+|---|---|---|---|---|
+| Container Apps | 5 | 27 012 | 16 666 | 34 032 |
+
+Ce que montrent ces chiffres :
+
+- **Charge** : à 200 req/s, l'application élastique passe à 4 réplicas dès la première minute, alors qu'un réplica unique tient le même profil avec un p95 plus bas. Le classement coûte environ 2 ms côté serveur : la règle HTTP ajoute des réplicas d'après le volume de requêtes, bien avant que le CPU ne sature. L'essentiel du p95 mesuré par k6 est le trajet réseau entre le client et la région.
+- **Retour à zéro** : 454 s après la fin de la charge, soit la période de refroidissement de 300 s plus l'arrêt progressif des réplicas.
+- **Démarrage à froid** : le processus natif démarre en moins d'une demi-seconde (0,37 s en local) ; le reste appartient à la plateforme. D'après les logs système (`ContainerAppSystemLogs_CL`), pour l'essai de 27,0 s : environ 13 s avant que KEDA n'active le déploiement (`s0-upstream_rq_total`), 2 s de planification, 3,6 s de téléchargement de l'image (64 Mo), environ 7 s de création et de démarrage du conteneur. L'attente de l'activation varie d'un essai à l'autre (6 s pour l'essai de 16,7 s) et explique l'essentiel de l'écart entre les essais. Pour une première réponse rapide après une longue inactivité, `min_replicas = 1` supprime le démarrage à froid au prix d'un réplica toujours facturé.
+
 
 ## Observabilité
 
-- **Logs** : une ligne JSON par événement, au format Cloud Logging (`severity`, `message`, `logging.googleapis.com/trace`, `logging.googleapis.com/spanId`). Dans l'explorateur de logs, chaque ligne mène à sa trace.
+- **Logs** : une ligne JSON par événement au format Elastic Common Schema (`@timestamp`, `log.level`, `message`, `traceId`, `spanId`, `requestId`), écrite sur la sortie standard. Container Apps l'envoie dans Log Analytics, table `ContainerAppConsoleLogs_CL` ; `make logs` la suit en direct.
 - **Identifiant de requête** : `X-Request-Id` est repris s'il est sûr (64 caractères alphanumériques au plus), sinon généré ; il est renvoyé dans la réponse et présent dans chaque log.
-- **Traces** : OpenTelemetry, exportées en OTLP vers Cloud Trace. Le service suit la décision d'échantillonnage de Cloud Run et ajoute un span `classify ticket` avec la catégorie.
-- **Métriques métier** dans Cloud Monitoring : `custom.googleapis.com/triage/classifications` (par catégorie) et `custom.googleapis.com/triage/classification_latency` (distribution).
-- **Tableau de bord** (Terraform) : requêtes, latence p50/p95/p99, erreurs 5xx, instances, latence de démarrage, CPU, mémoire, métriques métier.
-- **SLO** sur 28 jours glissants : disponibilité 99,5 %, et 95 % des requêtes sous 300 ms.
-- **Alertes** : taux de 5xx > 1 %, p95 > 300 ms, consommation rapide du budget d'erreur.
+- **Métriques de la plateforme** (Azure Monitor) : réplicas, requêtes par code de statut, temps de réponse moyen, CPU, mémoire, redémarrages.
+- **Métriques métier** : une fois par minute et par réplica, le service écrit dans ses logs le débit par catégorie (`triage.classifications`) et la latence de classement (`triage.classification_latency`). Exemple de requête KQL :
+
+```kusto
+ContainerAppConsoleLogs_CL
+| where ContainerAppName_s == "elastic-triage-native"
+| extend entry = parse_json(Log_s)
+| where tostring(entry.message) startswith "triage."
+| project TimeGenerated, message = tostring(entry.message)
+```
+
+- **Profil `gcp`** : sur Cloud Run, les mêmes métriques partent vers Cloud Monitoring et les traces vers Cloud Trace (voir l'[alternative Cloud Run](docs/alternatives/cloud-run.md)).
 
 ## Livraison continue
 
-À chaque tag `v*`, le workflow `deploy` :
+À chaque tag `v*`, le workflow `deploy-azure` :
 
-1. s'authentifie sur Google Cloud par **Workload Identity Federation** : GitHub fournit un jeton OIDC, Google l'échange contre des identifiants de courte durée. Aucune clé JSON n'existe ; le fournisseur n'accepte que les tags `v*` de ce dépôt ;
-2. construit et pousse les images JVM et native, étiquetées avec la version et le SHA du commit ;
-3. déploie une **révision étiquetée sans trafic**, épinglée par digest ;
-4. lance un **test de fumée** sur l'URL de cette révision : `/readyz`, puis un ticket par catégorie ;
-5. bascule **100 % du trafic** si le test réussit. Sinon, le trafic reste sur la révision précédente et le job échoue ;
+1. s'exécute dans l'environnement GitHub `azure`, dont la règle de déploiement n'admet que les tags `v*` ;
+2. s'authentifie sur Azure par **OIDC** : GitHub fournit un jeton, Azure l'échange contre un jeton de courte durée pour une identité managée, via un identifiant fédéré qui n'accepte que cet environnement de ce dépôt. Aucun secret ni clé n'existe ;
+3. construit et pousse l'image native dans ACR, étiquetée avec la version et le SHA du commit ;
+4. crée une **nouvelle révision** épinglée par digest ; en mode révision unique, l'ancienne sert le trafic jusqu'à ce que la nouvelle soit prête ;
+5. lance un **test de fumée** sur l'URL publique : `/readyz`, puis un ticket par catégorie ; en cas d'échec, l'image précédente est redéployée et le job échoue ;
 6. crée la release GitHub avec des notes générées.
 
-Revenir en arrière : `gcloud run services update-traffic <service> --to-revisions <révision précédente>=100`.
+L'identité de déploiement n'a que `AcrPush` sur le registre, `Container Apps Contributor` sur le groupe de ressources et `Managed Identity Operator` sur l'identité d'exécution.
 
 ## Sécurité
 
-- Comptes de service dédiés : l'exécution n'a que l'écriture des logs, métriques et traces ; le déploiement n'a que le push dans le dépôt d'images, le déploiement des deux services et l'usage du compte d'exécution.
+- Identités managées dédiées : l'exécution n'a que `AcrPull` sur le registre ; le déploiement n'a que les trois rôles ci-dessus. Le compte administrateur du registre est désactivé.
 - Images sans root : JRE Alpine pour la JVM, distroless pour la native.
 - Trivy bloque le build sur une vulnérabilité critique ; un SBOM CycloneDX accompagne chaque build ; CodeQL analyse le code Java ; Dependabot surveille Maven, Actions, Docker et Terraform.
 - Les erreurs ne divulguent ni trace de pile ni message interne ; la taille des requêtes est bornée.
@@ -251,7 +262,9 @@ Revenir en arrière : `gcloud run services update-traffic <service> --to-revisio
 
 ## Coûts
 
-Au repos, aucune instance ne tourne : le service ne coûte rien. Le CPU n'est facturé que pendant le traitement des requêtes, et quatre instances au plus bornent la facture d'un pic. Pas d'équilibreur de charge ni de ressource permanente. Les seuls coûts fixes sont le stockage des images (dix au plus, grâce à la politique de nettoyage) et l'état Terraform. Un budget mensuel alerte à 50, 90 et 100 %.
+Au repos, aucun réplica ne tourne : l'application ne coûte rien. Le plan Consumption facture les vCPU-secondes, les Gio-secondes et les requêtes au-delà d'une franchise mensuelle par abonnement (180 000 vCPU-s, 360 000 Gio-s, 2 millions de requêtes) ; un benchmark complet reste dedans. Quatre réplicas au plus bornent la facture d'un pic.
+
+Coûts fixes : le registre ACR Basic (de l'ordre de 5 USD par mois) et l'ingestion Log Analytics au-delà de la franchise (plafonnée à 1 Go par jour). Un budget d'abonnement de 10 par mois alerte les propriétaires à 50 % et 90 % du réel, et à 100 % du prévisionnel.
 
 ## Qualité
 
@@ -267,11 +280,13 @@ Au repos, aucune instance ne tourne : le service ne coûte rien. Le CPU n'est fa
 
 | Propriété | Défaut | Rôle |
 |---|---|---|
-| `PORT` | `8080` | port d'écoute (fourni par Cloud Run) |
+| `PORT` | `8080` | port d'écoute |
+| `SPRING_PROFILES_ACTIVE` | aucun | `gcp` sur Cloud Run : format Cloud Logging et export Google Cloud |
 | `triage.rules.version` | `2026.12.1` | version du jeu de règles, renvoyée dans chaque réponse |
 | `triage.rules.categories.<catégorie>` | voir `application.yml` | mots-clés et poids |
-| `triage.telemetry.enabled` | `false` | export vers Cloud Trace et Cloud Monitoring (activé sur Cloud Run) |
-| `triage.telemetry.project-id` | `$GOOGLE_CLOUD_PROJECT` | projet de destination |
+| `triage.telemetry.log-metrics` | `true` | métriques métier dans les logs, une fois par `log-metrics-step` (`60s`) |
+| `triage.telemetry.enabled` | `false` | export vers Cloud Trace et Cloud Monitoring (profil `gcp`) |
+| `triage.telemetry.project-id` | `$GOOGLE_CLOUD_PROJECT` | projet Google Cloud de destination |
 | `triage.cpu-cost.iterations` | `0` | travail CPU déterministe ajouté à chaque requête, **réservé aux expériences de charge** |
 
 ## Structure du dépôt
@@ -280,11 +295,28 @@ Au repos, aucune instance ne tourne : le service ne coûte rien. Le CPU n'est fa
 src/main/java    service : domain, application, adapter.in, adapter.out, config
 src/test/java    tests unitaires, web, bout en bout, architecture
 src/jmh/java     microbenchmark du classifieur
-infra/           Terraform : modules et environnement prod, scripts d'amorçage et de déploiement
-bench/           scénario k6, données, scripts de mesure et de rapport, résultats
-docs/            architecture et décisions (ADR)
-.github/         workflows build, deploy, CodeQL ; Dependabot
+infra/azure/     Terraform Azure : registre, environnement, application, identités, budget
+infra/           Terraform Google Cloud (envs/prod, modules), scripts d'amorçage et de déploiement
+bench/           scénario k6, données, scripts de mesure (azure/ pour Azure Monitor), rapport, résultats
+docs/            architecture, décisions (ADR), alternative Cloud Run
+.github/         workflows build, deploy-azure, deploy-cloud-run, CodeQL ; Dependabot
 ```
+
+## Alternative : Google Cloud Run
+
+Le même service se déploie sur Google Cloud Run (Terraform, Workload Identity Federation, Cloud Monitoring, Cloud Trace). Correspondance :
+
+| Azure (principal) | Google Cloud (alternative) |
+|---|---|
+| Container Apps | Cloud Run |
+| Azure Container Registry | Artifact Registry |
+| Azure Monitor | Cloud Monitoring |
+| Log Analytics | Cloud Logging |
+| Identité managée + identifiant fédéré GitHub | Workload Identity Federation + compte de service |
+| Règle HTTP KEDA `concurrentRequests` | concurrence par instance |
+| Réplicas min / max | instances min / max |
+
+Détails, commandes `gcp-*` et workflow manuel : [docs/alternatives/cloud-run.md](docs/alternatives/cloud-run.md).
 
 ## Licence
 

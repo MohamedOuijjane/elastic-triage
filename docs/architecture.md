@@ -2,7 +2,7 @@
 
 ## Request path
 
-1. Cloud Run terminates TLS, picks an instance (or starts one) and forwards the request with a W3C `traceparent` header.
+1. The Container Apps ingress terminates TLS, picks a replica (or has KEDA start one from zero) and forwards the request. On Cloud Run (alternative platform), a W3C `traceparent` header comes with it.
 2. `RequestIdFilter` assigns the request id; `PayloadLimitFilter` bounds the body to 4 MiB, declared or streamed.
 3. `TicketController` validates the DTO (Bean Validation, locale-independent messages) and calls `ClassifyTicketUseCase`.
 4. The use case runs the optional CPU cost, then `Classifier`, inside `ClassificationTelemetry` (span, counter, latency distribution).
@@ -32,14 +32,22 @@ ArchUnit enforces the first two rows, the separation between inbound and outboun
 
 The ruleset is bound and validated by `@ConfigurationProperties` + `@Validated`, then compiled in the constructor of `ConfiguredRulesetSource`. Any error stops the application before the server accepts traffic. `/readyz` aggregates Spring's readiness state and the `ruleset` indicator; Cloud Run uses it as startup probe. During shutdown the readiness state switches to refusing traffic before the graceful shutdown phase (6 s) starts.
 
-## Telemetry on Cloud Run
+## Telemetry on Azure Container Apps
 
-Cloud Run allocates CPU only while requests are in flight, so background exporters run in short bursts. Choices that follow from that:
+Everything goes through standard output, which Container Apps sends to Log Analytics (`ContainerAppConsoleLogs_CL`):
+
+- **Logs** use Spring Boot's Elastic Common Schema JSON format: one object per line, with the trace id, span id and request id as fields.
+- **Metrics** of the service (`triage.*`) go through Micrometer's logging registry: one line per meter, per minute and per replica. The platform metrics (replicas, requests, response time, CPU, memory) come from Azure Monitor without any code.
+- **Traces** keep their ids in every log line; nothing is exported on Azure.
+
+## Telemetry on Cloud Run (profile `gcp`)
+
+The profile switches the log format to `CloudLoggingFormatter`, turns the log metrics off and enables export. Cloud Run allocates CPU only while requests are in flight, so background exporters run in short bursts. Choices that follow from that:
 
 - **Traces** go through the OpenTelemetry SDK (Micrometer Tracing bridge) and the OTLP/HTTP exporter to `telemetry.googleapis.com`, authenticated with a token from the metadata server. The JDK HTTP sender avoids OkHttp and keeps the native image smaller. Sampling follows the parent context set by Cloud Run.
 - **Metrics** use the Micrometer Stackdriver registry, restricted to the `triage.*` meters (Cloud Run already measures requests, CPU and memory). Each process writes under its own `generic_task` id, so concurrent instances never write the same time series.
 - **Logs** are written to stdout; Cloud Run forwards them. `CloudLoggingFormatter` writes the special fields that link a log line to its trace.
-- Export is switched at run time (`triage.telemetry.enabled`), so one native binary serves both local runs and Cloud Run.
+- Export and log metrics are switched at run time (profile `gcp`, `triage.telemetry.*` properties), so one native binary serves local runs, Container Apps and Cloud Run.
 
 ## Native image
 

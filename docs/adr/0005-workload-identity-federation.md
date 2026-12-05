@@ -1,6 +1,6 @@
 # 5. Workload Identity Federation instead of service account keys
 
-Status: accepted
+Status: accepted. Applies to the Cloud Run alternative; on Azure, the same idea uses a managed identity with a federated credential (ADR 8).
 
 ## Context
 
