@@ -1,0 +1,4 @@
+# The Makefile passes subscription_id from `az account show`; native_image is written by
+# `make azure-push` to image.auto.tfvars.
+# fixed_capacity_app    = true   # only for `make azure-bench-compare`, then back to false
+# budget_contact_emails = ["you@example.com"]
