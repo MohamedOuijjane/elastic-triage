@@ -6,8 +6,12 @@ COPY mvnw pom.xml ./
 COPY .mvn .mvn
 RUN --mount=type=cache,target=/root/.m2 ./mvnw -B -q dependency:go-offline
 COPY src/main src/main
+# Optional JVM options of the native-image builder, e.g. -Xmx6g on a machine short of memory:
+# the builder takes 80 % of RAM otherwise.
+ARG NATIVE_BUILDER_JVM_ARGS
 RUN --mount=type=cache,target=/root/.m2 \
-    ./mvnw -B -Pnative native:compile -DskipTests -Dspotless.check.skip
+    ./mvnw -B -Pnative native:compile -DskipTests -Dspotless.check.skip \
+    ${NATIVE_BUILDER_JVM_ARGS:+-DjvmArgs=$NATIVE_BUILDER_JVM_ARGS}
 
 # docker build -f Dockerfile.native --target test .
 FROM build AS test
@@ -15,7 +19,9 @@ COPY src/test src/test
 # Tests tagged jvm-only (ArchUnit, contexts started outside the test framework) cannot be
 # compiled into a native image; they run on the JVM in the regular build.
 RUN for test in $(grep -rl --include='*.java' '@Tag("jvm-only")' src/test); do rm "$test"; done
-RUN --mount=type=cache,target=/root/.m2 ./mvnw -B -PnativeTest -DnativeTests test -Djacoco.skip
+ARG NATIVE_BUILDER_JVM_ARGS
+RUN --mount=type=cache,target=/root/.m2 ./mvnw -B -PnativeTest -DnativeTests test -Djacoco.skip \
+    ${NATIVE_BUILDER_JVM_ARGS:+-DjvmArgs=$NATIVE_BUILDER_JVM_ARGS}
 
 FROM gcr.io/distroless/base-debian12:nonroot
 LABEL org.opencontainers.image.source="https://github.com/MohamedOuijjane/elastic-triage" \
