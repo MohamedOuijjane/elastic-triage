@@ -1,14 +1,15 @@
-name: deploy
+# Google Cloud Run: secondary platform (docs/alternatives/cloud-run.md). Releases go to Azure
+# Container Apps (deploy-azure.yml); this workflow is started by hand on a v* tag.
+name: deploy-cloud-run
 
 on:
-  push:
-    tags: ["v*"]
+  workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
-  group: deploy
+  group: deploy-cloud-run
   cancel-in-progress: false
 
 env:
@@ -18,6 +19,8 @@ env:
 jobs:
   deploy:
     name: deploy ${{ matrix.variant }}
+    # Workload Identity Federation only trusts v* tags.
+    if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     timeout-minutes: 45
     permissions:
@@ -75,15 +78,3 @@ jobs:
       - name: Shift all traffic to the new revision
         run: gcloud run services update-traffic "${{ steps.deploy.outputs.service }}" --region "$REGION" --to-latest --quiet
 
-  release:
-    name: release
-    needs: deploy
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    permissions:
-      contents: write
-    steps:
-      - uses: actions/checkout@v7
-      - env:
-          GH_TOKEN: ${{ github.token }}
-        run: gh release create "$GITHUB_REF_NAME" --generate-notes --verify-tag
