@@ -5,17 +5,19 @@ spring:
     virtual:
       enabled: true
   lifecycle:
-    # Cloud Run allows 10 s after SIGTERM, telemetry flush included.
+    # Fits the shortest grace period after SIGTERM (Cloud Run: 10 s; Container Apps: 30 s).
     timeout-per-shutdown-phase: 6s
 
 server:
   port: ${PORT:8080}
   shutdown: graceful
 
+# One JSON object per line (Elastic Common Schema) on standard output: Container Apps sends it to
+# Log Analytics (table ContainerAppConsoleLogs_CL). Profile gcp switches to the Cloud Logging format.
 logging:
   structured:
     format:
-      console: dev.elastictriage.adapter.out.telemetry.CloudLoggingFormatter
+      console: ecs
 
 management:
   endpoints:
@@ -34,13 +36,11 @@ management:
         readiness:
           include: readinessState,ruleset
           additional-path: "server:/readyz"
-  # Cloud Run decides which requests are sampled; its decision is propagated.
+  # Every request gets a trace id, written in its log lines. Behind Cloud Run (profile gcp), the
+  # platform's sampling decision is propagated.
   tracing:
     sampling:
       probability: 1.0
-  opentelemetry:
-    resource-attributes:
-      gcp.project_id: ${triage.telemetry.project-id}
 
 # Published on purpose: the API is public and documents itself.
 springdoc:
@@ -55,7 +55,10 @@ triage:
   cpu-cost:
     iterations: 0
   telemetry:
+    # Export to Google Cloud: profile gcp.
     enabled: false
+    # Classification counts and latency in the log, once a minute per replica.
+    log-metrics: true
     project-id: ${GOOGLE_CLOUD_PROJECT:local}
     region: ${GOOGLE_CLOUD_REGION:local}
     service: ${K_SERVICE:elastic-triage}

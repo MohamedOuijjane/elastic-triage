@@ -35,6 +35,7 @@ resource "google_cloud_run_v2_service" "this" {
       dynamic "env" {
         for_each = merge(
           {
+            SPRING_PROFILES_ACTIVE   = "gcp"
             TRIAGE_TELEMETRY_ENABLED = "true"
             GOOGLE_CLOUD_PROJECT     = var.project_id
             GOOGLE_CLOUD_REGION      = var.region
