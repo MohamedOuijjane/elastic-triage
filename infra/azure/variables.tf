@@ -75,6 +75,18 @@ variable "github_repository" {
   default     = "MohamedOuijjane/elastic-triage"
 }
 
+variable "github_owner_id" {
+  description = "Numeric id of the repository owner, part of the OIDC subject (gh api users/<owner> -q .id)."
+  type        = number
+  default     = 153356478
+}
+
+variable "github_repository_id" {
+  description = "Numeric id of the repository, part of the OIDC subject (gh api repos/<owner>/<name> -q .id)."
+  type        = number
+  default     = 1480005568
+}
+
 variable "github_environment" {
   description = "GitHub environment of the release job; its deployment rule only admits v* tags."
   type        = string
