@@ -35,10 +35,13 @@ jobs:
           tenant-id: ${{ vars.AZURE_TENANT_ID }}
           subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
 
+      # The deploy identity holds AcrPush only (push and pull, no read on the registry resource),
+      # so the login server is derived from the name instead of `az acr show`.
       - id: registry
         run: |
+          test -n "$ACR_NAME" || { echo "::error::AZURE_ACR_NAME is not set"; exit 1; }
           az acr login --name "$ACR_NAME"
-          echo "server=$(az acr show --name "$ACR_NAME" --query loginServer -o tsv)" >> "$GITHUB_OUTPUT"
+          echo "server=${ACR_NAME}.azurecr.io" >> "$GITHUB_OUTPUT"
 
       - uses: docker/setup-buildx-action@v4
       - id: build
