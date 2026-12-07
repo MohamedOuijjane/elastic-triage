@@ -165,6 +165,8 @@ make azure-github    # variables du dépôt et environnement GitHub « azure » 
 
 Deux étapes, parce qu'une application Container Apps ne peut pas être créée sans image à tirer. Ensuite, chaque tag `v*` déploie automatiquement ; `make deploy` fait la même chose depuis un poste. `make destroy` supprime tout.
 
+Pour présenter le projet en direct sans rien taper : `make demo`, un menu pas à pas avec une phrase à dire après chaque étape ([docs/demo.md](docs/demo.md)).
+
 ## Élasticité sur Azure Container Apps
 
 | Réglage | Valeur | Effet |
@@ -298,7 +300,8 @@ src/jmh/java     microbenchmark du classifieur
 infra/azure/     Terraform Azure : registre, environnement, application, identités, budget
 infra/           Terraform Google Cloud (envs/prod, modules), scripts d'amorçage et de déploiement
 bench/           scénario k6, données, scripts de mesure (azure/ pour Azure Monitor), rapport, résultats
-docs/            architecture, décisions (ADR), alternative Cloud Run
+scripts/         démo en direct (demo.sh)
+docs/            architecture, décisions (ADR), alternative Cloud Run, guide de la démo
 .github/         workflows build, deploy-azure, deploy-cloud-run, CodeQL ; Dependabot
 ```
 
