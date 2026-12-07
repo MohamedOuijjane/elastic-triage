@@ -6,7 +6,7 @@ RESULTS    := bench/results/$(shell date -u +%Y%m%dT%H%M%SZ)
 endif
 
 .DEFAULT_GOAL := help
-.PHONY: help build test run native image image-native clean \
+.PHONY: help build test run native image image-native clean demo \
 	init plan apply push deploy url smoke bench-load bench-coldstart bench-compare report logs destroy \
 	azure-init azure-plan azure-apply azure-push azure-deploy azure-url azure-smoke azure-bench-load \
 	azure-bench-coldstart azure-bench-compare azure-report azure-logs azure-github azure-destroy \
@@ -42,6 +42,9 @@ bench/.venv: bench/scripts/requirements.txt
 
 report: bench/.venv ## report.md and charts for the latest run (or RUN=dir)
 	$(PYTHON) bench/scripts/report.py $(or $(RUN),$(shell ls -d bench/results/*/ | sort | tail -1))
+
+demo: ## Interactive live demo, step by step (DEMO_ARGS=--dry-run to rehearse)
+	@scripts/demo.sh $(DEMO_ARGS)
 
 clean: ## Remove build outputs
 	./mvnw -B clean
